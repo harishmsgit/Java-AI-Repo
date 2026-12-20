@@ -32,6 +32,10 @@ public class SimplePlanRulesEngine implements PlanRulesEngine {
         if (user.is("TPA") && !user.is("ASSOCIATE") && user.tpaFirmId() == null) {
             violations.add("TPA user has no TPA firm on their profile.");
         }
+        // Access rule: TPA and FP can only set up plans for employers assigned to them in ccm-user-management.
+        if (!user.is("ASSOCIATE") && !user.employerIds().contains(plan.employer().employerId())) {
+            violations.add("You don't have access to employer " + plan.employer().employerId() + ".");
+        }
         // Business rule (example, modelled on SECURE 2.0 auto-enrollment for new 401(k)/403(b) plans).
         boolean needsAutoEnroll = plan.plan().type() != PlanType.G457B
                 && !plan.plan().effectiveDate().isBefore(AUTO_ENROLL_REQUIRED_FROM);

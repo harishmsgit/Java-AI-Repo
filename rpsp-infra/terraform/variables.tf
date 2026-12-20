@@ -46,7 +46,7 @@ locals {
   azs  = slice(data.aws_availability_zones.available.names, 0, 3)
   # Container images, one ECR repository each (every service is built and versioned on its own).
   images = ["drpp-plan-web", "drpp-plan-domain-service", "rpsp-plan-domain-service",
-            "rpam-plan-service", "rpsp-sql", "rpam-sql"]
+            "rpam-plan-service", "rpsp-sql", "rpam-sql", "ccm-user-management"]
 }
 
 data "aws_availability_zones" "available" {

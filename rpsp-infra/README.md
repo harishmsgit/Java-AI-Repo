@@ -6,7 +6,7 @@ Terraform for the AWS side, one state per environment (dev, stage, prod):
 |---|---|
 | `network.tf` | VPC, 3 AZs, private / public / database subnets, NAT (one outside prod) |
 | `eks.tf` | EKS cluster + managed node group, IRSA enabled |
-| `data.tf` | RDS Postgres 16 for RPSP-SQL and RPAM-SQL (master password in Secrets Manager), KMS key, ECR repos |
+| `data.tf` | RDS Postgres 16 for RPSP-SQL, RPAM-SQL and ccm-user-management (master password in Secrets Manager), KMS key, ECR repos |
 | `iam.tf` | IRSA roles: RPSP to Bedrock (invoke only), External Secrets to SSM (read-only on its env path) |
 | `bootstrap/install-cluster-addons.sh` | External Secrets Operator and AWS Load Balancer Controller on the cluster |
 

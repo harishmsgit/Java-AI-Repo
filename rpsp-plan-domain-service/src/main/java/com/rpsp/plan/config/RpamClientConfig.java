@@ -21,9 +21,9 @@ public class RpamClientConfig {
 
     static final String REGISTRATION_ID = "rpam";
 
-    @Bean
+    @Bean(name = "rpamRestClient")
     @Profile("!local")
-    RestClient rpamRestClient(RestClient.Builder builder,
+    RestClient oauthRpamRestClient(RestClient.Builder builder,
                               @Value("${rpam.base-url}") String baseUrl,
                               ClientRegistrationRepository registrations,
                               OAuth2AuthorizedClientService clientService) {
@@ -32,13 +32,13 @@ public class RpamClientConfig {
         oauth.setClientRegistrationIdResolver(request -> REGISTRATION_ID);
         oauth.setPrincipalResolver(request ->
                 UsernamePasswordAuthenticationToken.unauthenticated("rpsp-plan-domain-service", null));
-        return builder.baseUrl(baseUrl).requestInterceptor(oauth).build();
+        return builder.clone().baseUrl(baseUrl).requestInterceptor(oauth).build();
     }
 
     /** Local: RPAM runs with AUTH_DISABLED=true, so no token is needed. */
-    @Bean
+    @Bean(name = "rpamRestClient")
     @Profile("local")
     RestClient localRpamRestClient(RestClient.Builder builder, @Value("${rpam.base-url}") String baseUrl) {
-        return builder.baseUrl(baseUrl).build();
+        return builder.clone().baseUrl(baseUrl).build();
     }
 }

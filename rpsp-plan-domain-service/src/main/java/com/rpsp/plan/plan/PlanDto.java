@@ -21,7 +21,7 @@ public record PlanDto(
         @NotNull @Valid Vesting vesting,
         Tpa tpa) {
 
-    public record Employer(@NotBlank String legalName) {}
+    public record Employer(@NotBlank String employerId, @NotBlank String legalName) {}
 
     public record PlanInfo(@NotBlank String name, @NotNull PlanType type, PlanStatus status,
                            @NotNull LocalDate effectiveDate) {}
@@ -36,7 +36,7 @@ public record PlanDto(
     public static PlanDto from(Plan p) {
         return new PlanDto(
                 p.getPlanId(),
-                new Employer(p.getEmployerLegalName()),
+                new Employer(p.getEmployerId(), p.getEmployerLegalName()),
                 new PlanInfo(p.getPlanName(), p.getPlanType(), p.getStatus(), p.getEffectiveDate()),
                 new Contribution(p.getEmployerMatchPct(), p.getAutoEnrollPct()),
                 new Vesting(p.getVestingSchedule()),

@@ -1,0 +1,33 @@
+server:
+  port: 8084
+  shutdown: graceful
+
+spring:
+  application:
+    name: ccm-user-management
+  datasource:
+    url: ${CCM_DB_URL:jdbc:postgresql://localhost:5434/ccm}
+    username: ${CCM_DB_USERNAME:ccm_owner}
+    password: ${CCM_DB_PASSWORD:local-only-owner}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OKTA_ISSUER:https://YOUR_OKTA_DOMAIN/oauth2/default}
+          audiences: ${OKTA_AUDIENCE:api://retirement-plan}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

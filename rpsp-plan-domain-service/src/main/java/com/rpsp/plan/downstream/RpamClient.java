@@ -14,7 +14,7 @@ public class RpamClient {
 
     private final RestClient rpam;
 
-    public RpamClient(RestClient rpamRestClient) {
+    public RpamClient(@org.springframework.beans.factory.annotation.Qualifier("rpamRestClient") RestClient rpamRestClient) {
         this.rpam = rpamRestClient;
     }
 

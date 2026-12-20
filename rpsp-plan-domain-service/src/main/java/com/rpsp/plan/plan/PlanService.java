@@ -33,9 +33,10 @@ public class PlanService {
 
     @Transactional(readOnly = true)
     public List<PlanDto> list(CurrentUser user) {
-        List<Plan> result = (user.is("TPA") && !user.is("ASSOCIATE") && user.tpaFirmId() != null)
-                ? plans.findByTpaFirmIdOrderByCreatedAtDesc(user.tpaFirmId())
-                : plans.findAllByOrderByCreatedAtDesc();
+        // Row-level access from ccm-user-management: associates see all, TPA and FP only their employers.
+        List<Plan> result = user.is("ASSOCIATE")
+                ? plans.findAllByOrderByCreatedAtDesc()
+                : plans.findByEmployerIdInOrderByCreatedAtDesc(user.employerIds());
         return result.stream().map(PlanDto::from).toList();
     }
 
@@ -53,6 +54,7 @@ public class PlanService {
         String firm = user.is("TPA") ? user.tpaFirmId()
                 : (request.tpa() == null ? null : request.tpa().firmId());
         Plan plan = new Plan(newPlanId(),
+                request.employer().employerId(),
                 request.employer().legalName(),
                 request.plan().name(),
                 request.plan().type(),
@@ -76,14 +78,13 @@ public class PlanService {
         return PlanDto.from(plan);
     }
 
-    /** Loads a plan and applies row-level access: a TPA only sees its own firm's plans. */
+    /** Loads a plan and applies row-level access: TPA and FP only see plans of employers they serve. */
     public Plan load(String planId, CurrentUser user) {
         if (planId == null || !PLAN_ID.matcher(planId).matches()) {
             throw new PlanNotFoundException(planId);
         }
         Plan plan = plans.findById(planId).orElseThrow(() -> new PlanNotFoundException(planId));
-        if (user.is("TPA") && !user.is("ASSOCIATE") && user.tpaFirmId() != null
-                && !user.tpaFirmId().equals(plan.getTpaFirmId())) {
+        if (!user.is("ASSOCIATE") && !user.employerIds().contains(plan.getEmployerId())) {
             throw new PlanNotFoundException(planId);
         }
         return plan;

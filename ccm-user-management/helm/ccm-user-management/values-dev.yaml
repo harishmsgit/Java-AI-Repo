@@ -1,0 +1,26 @@
+# ccm-user-management on dev. Placeholders: AWS account 111122223333, example.com hosts, certificate ARN.
+environment: dev
+replicas: 1
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/ccm-user-management
+  tag: "0.1.0"   # CI sets --set image.tag=<git sha>
+port: 8084
+secretName: ccm-user-management-secrets
+serviceAccount:
+  roleArn: ""
+env:
+  SPRING_PROFILES_ACTIVE: "dev"
+probes:
+  readiness: /actuator/health/readiness
+  liveness: /actuator/health/liveness
+  initialDelaySeconds: 25
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { memory: 1Gi }
+autoscaling:
+  enabled: false
+  maxReplicas: 2
+ingress:
+  enabled: false
+  host: ""
+  certificateArn: arn:aws:acm:us-east-1:111122223333:certificate/REPLACE_ME

@@ -22,8 +22,10 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.drpp.plan.contract.SchemaMapping;
+import com.drpp.plan.session.UserAccessGate;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Thin BFF: check the caller's role against the contract, map the body, call RPSP, map the answer back.
@@ -35,18 +37,26 @@ public class PlanBffController {
 
     private final RestClient rpsp;
     private final SchemaMapping mapping;
+    private final UserAccessGate gate;
 
-    public PlanBffController(RestClient rpspRestClient, SchemaMapping mapping) {
-        this.rpsp = rpspRestClient;
+    public PlanBffController(@org.springframework.beans.factory.annotation.Qualifier("rpspRestClient") RestClient rpsp,
+                             SchemaMapping mapping, UserAccessGate gate) {
+        this.rpsp = rpsp;
         this.mapping = mapping;
+        this.gate = gate;
     }
 
-    @GetMapping("/me")
-    public Object me(Authentication auth) {
-        return java.util.Map.of(
-                "user", auth.getName(),
-                "roles", auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList(),
-                "contractVersion", mapping.contractVersion());
+    /**
+     * Step 1 after Okta sign-in. The UI calls this first; ccm-user-management decides whether the user
+     * exists and is active, and returns their profile and the employers they may set up plans for.
+     */
+    @GetMapping("/session")
+    public JsonNode session(Authentication auth) {
+        JsonNode decision = gate.loginCheck(auth);
+        if (decision instanceof ObjectNode o) {
+            o.put("contractVersion", mapping.contractVersion());
+        }
+        return decision;
     }
 
     @GetMapping("/plans")
@@ -64,8 +74,19 @@ public class PlanBffController {
     }
 
     @PostMapping("/plans")
-    public JsonNode createPlan(@RequestBody JsonNode uiPlan, Authentication auth) {
-        allow("createPlan", auth);
+    public JsonNode createPlan(@RequestBody ObjectNode uiPlan, Authentication auth) {
+        UserAccessGate.Access access = allow("createPlan", auth);
+        // The employer must be one this user serves (from ccm); its legal name also comes from ccm.
+        String employerId = uiPlan.path("employerId").asString("");
+        if (!"ASSOCIATE".equals(access.role())) {
+            String name = access.employers().get(employerId);
+            if (name == null) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You don't have access to employer " + employerId);
+            }
+            uiPlan.put("employerName", name);
+        } else if (!uiPlan.hasNonNull("employerName")) {
+            uiPlan.put("employerName", access.employers().getOrDefault(employerId, employerId));
+        }
         JsonNode body = rpsp.post().uri("/api/v1/plans")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(mapping.toRpsp("Plan", uiPlan))
@@ -113,8 +134,12 @@ public class PlanBffController {
         return form;
     }
 
-    /** Roles come from schemaMapping.json, so the contract is the one place that says who may call what. */
-    private void allow(String operation, Authentication auth) {
+    /**
+     * Two checks on every call: ccm-user-management must allow the user (cached 60 seconds), and the
+     * role must be listed for the operation in schemaMapping.json.
+     */
+    private UserAccessGate.Access allow(String operation, Authentication auth) {
+        UserAccessGate.Access access = gate.require(auth);
         List<String> allowed = mapping.rolesFor(operation);
         boolean ok = auth != null && auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
@@ -122,5 +147,6 @@ public class PlanBffController {
         if (!ok) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Role not allowed for " + operation);
         }
+        return access;
     }
 }

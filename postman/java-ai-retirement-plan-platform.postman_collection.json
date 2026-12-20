@@ -1,0 +1,1533 @@
+{
+  "info": {
+    "_postman_id": "2de2da9b-fcfe-5b45-8abb-14c6cc4fe5f2",
+    "name": "Java AI Retirement Plan Platform",
+    "description": "Java AI Retirement Plan Platform. Pick an environment (local, dev, stage, prod).\n\nLocal: no Okta. Set dev_role and dev_user (seeded ccm users: associate@local.test, tpa@local.test, fp@local.test, pending@local.test).\ndev/stage/prod: Authorization tab > Get New Access Token (Okta, Authorization Code + PKCE). Add https://oauth.pstmn.io/v1/callback to the Okta SPA app's sign-in redirect URIs for dev only. Internal services (ccm, RPSP, RPAM) are not public: use kubectl port-forward to the localhost ports in the environment.\n\nOrder: 1. Session, then Create plan, Upload document, Ask.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "grant_type",
+        "value": "authorization_code_with_pkce",
+        "type": "string"
+      },
+      {
+        "key": "authUrl",
+        "value": "{{okta_issuer}}/v1/authorize",
+        "type": "string"
+      },
+      {
+        "key": "accessTokenUrl",
+        "value": "{{okta_issuer}}/v1/token",
+        "type": "string"
+      },
+      {
+        "key": "clientId",
+        "value": "{{okta_spa_client_id}}",
+        "type": "string"
+      },
+      {
+        "key": "scope",
+        "value": "openid profile email offline_access plans.read plans.write plans.ask",
+        "type": "string"
+      },
+      {
+        "key": "redirect_uri",
+        "value": "https://oauth.pstmn.io/v1/callback",
+        "type": "string"
+      },
+      {
+        "key": "useBrowser",
+        "value": true,
+        "type": "boolean"
+      },
+      {
+        "key": "challengeAlgorithm",
+        "value": "S256",
+        "type": "string"
+      },
+      {
+        "key": "tokenName",
+        "value": "okta-user-token",
+        "type": "string"
+      },
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "0. Okta tokens",
+      "description": "Get tokens from Okta. User requests use the collection's OAuth 2.0 settings (Authorization tab > Get New Access Token). RPAM needs the service token below.",
+      "item": [
+        {
+          "name": "Service token (client credentials, scope rpam.write)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{okta_issuer}}/v1/token",
+              "host": [
+                "{{okta_issuer}}"
+              ],
+              "path": [
+                "v1",
+                "token"
+              ]
+            },
+            "description": "Machine-to-machine token for RPSP to RPAM. Saves it to {{service_token}}.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{service_client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{service_client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials"
+                },
+                {
+                  "key": "scope",
+                  "value": "rpam.write"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { pm.environment.set('service_token', pm.response.json().access_token); }",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. DRPP BFF (what the UI calls)",
+      "description": "drpp-plan-domain-service. Public entry point. Call Session first.",
+      "item": [
+        {
+          "name": "Session (login check in ccm)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/session",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "session"
+              ]
+            },
+            "description": "Step 1 after sign-in. Returns allowed, reason, user profile and employers. Saves the first employer to {{employer_id}}."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json();",
+                  "pm.test('user allowed', () => pm.expect(d.allowed).to.eql(true));",
+                  "if (d.user && d.user.employers && d.user.employers.length) { pm.environment.set('employer_id', d.user.employers[0].employerId); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List plans",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/plans",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "plans"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/plans",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "plans"
+              ]
+            },
+            "description": "TPA or ASSOCIATE. TPA only for their own employers. Saves {{plan_id}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employerId\": \"{{employer_id}}\",\n  \"planName\": \"Acme 401(k) Savings Plan\",\n  \"planType\": \"401(k)\",\n  \"effectiveDate\": \"2027-01-01\",\n  \"employerMatchPercent\": 4,\n  \"autoEnrollPercent\": 3,\n  \"vestingSchedule\": \"3-year cliff\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { pm.environment.set('plan_id', pm.response.json().id); }",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get plan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/plans/{{plan_id}}",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "plans",
+                "{{plan_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload plan document (ASSOCIATE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/plans/{{plan_id}}/documents",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "plans",
+                "{{plan_id}}",
+                "documents"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Pick a PDF, Word or text plan document"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ask the plan assistant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/plans/{{plan_id}}/ask",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "plans",
+                "{{plan_id}}",
+                "ask"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"When does the employer match vest?\",\n  \"conversationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));",
+                  "pm.environment.set('conversation_id', pm.response.json().conversationId || '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Extract plan features from a document (ASSOCIATE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{bff_url}}/bff/v1/ai/extract-plan-features",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "bff",
+                "v1",
+                "ai",
+                "extract-plan-features"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Pick a PDF, Word or text plan document"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. ccm-user-management (users, source of truth)",
+      "description": "Internal service. On EKS reach it with kubectl port-forward (see environment notes). Admin calls need ASSOCIATE.",
+      "item": [
+        {
+          "name": "Login check (me)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/me/login-check",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "login-check"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Access (me, read only)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/me/access",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "access"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List users",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": "Creates the user as PENDING_ACTIVATION. Use the same email as in Okta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"new.tpa+{{$timestamp}}@example.com\",\n  \"firstName\": \"Nia\",\n  \"lastName\": \"Rao\",\n  \"role\": \"TPA\",\n  \"tpaFirmId\": \"TPA-001\",\n  \"employerIds\": [\n    \"{{employer_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { pm.environment.set('user_id', pm.response.json().userId); }",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get user",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/{{user_id}}",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activate user",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/{{user_id}}/status",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{user_id}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suspend user",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/{{user_id}}/status",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{user_id}}",
+                "status"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"SUSPENDED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Set employer access",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/users/{{user_id}}/employers",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "{{user_id}}",
+                "employers"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employerIds\": [\n    \"{{employer_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List employers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/employers",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "employers"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create employer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{ccm_url}}/api/v1/employers",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "employers"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"legalName\": \"Northwind Logistics Inc.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { pm.environment.set('employer_id', pm.response.json().employerId); }",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. RPSP plan domain service (internal)",
+      "description": "rpsp-plan-domain-service, the nested domain shape (see schemaMapping.json). Internal: port-forward on EKS.",
+      "item": [
+        {
+          "name": "List plans",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/plans",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plans"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create plan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/plans",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plans"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employer\": {\n    \"employerId\": \"{{employer_id}}\",\n    \"legalName\": \"Acme Manufacturing Inc.\"\n  },\n  \"plan\": {\n    \"name\": \"Acme 401(k) Savings Plan\",\n    \"type\": \"K401\",\n    \"effectiveDate\": \"2027-01-01\"\n  },\n  \"contribution\": {\n    \"employerMatchPct\": 4,\n    \"autoEnrollPct\": 3\n  },\n  \"vesting\": {\n    \"scheduleCode\": \"CLIFF_3\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 300) { pm.environment.set('plan_id', pm.response.json().planId); }",
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get plan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/plans/{{plan_id}}",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plans",
+                "{{plan_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload plan document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/plans/{{plan_id}}/documents",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plans",
+                "{{plan_id}}",
+                "documents"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Pick a PDF, Word or text plan document"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ask",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/plans/{{plan_id}}/ask",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plans",
+                "{{plan_id}}",
+                "ask"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": {\n    \"text\": \"What is the auto-enrollment rate?\",\n    \"conversationId\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Extract plan features",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Dev-Role",
+                "value": "{{dev_role}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              },
+              {
+                "key": "X-Dev-User",
+                "value": "{{dev_user}}",
+                "description": "Local profile only. Ignored when Okta is on."
+              }
+            ],
+            "url": {
+              "raw": "{{rpsp_url}}/api/v1/ai/extract-plan-features",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "extract-plan-features"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Pick a PDF, Word or text plan document"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. RPAM plan service (downstream, internal)",
+      "description": "rpam-plan-service (FastAPI). Needs the service token (scope rpam.write), not a user token. Locally AUTH_DISABLED=true.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{service_token}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Upsert plan account",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{rpam_url}}/api/v1/plan-accounts/{{plan_id}}",
+              "host": [
+                "{{rpam_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plan-accounts",
+                "{{plan_id}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_id\": \"{{plan_id}}\",\n  \"employer_name\": \"Acme Manufacturing Inc.\",\n  \"plan_name\": \"Acme 401(k) Savings Plan\",\n  \"plan_type\": \"K401\",\n  \"effective_date\": \"2027-01-01\",\n  \"employer_match_pct\": 4,\n  \"vesting_schedule\": \"CLIFF_3\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get plan account",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rpam_url}}/api/v1/plan-accounts/{{plan_id}}",
+              "host": [
+                "{{rpam_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plan-accounts",
+                "{{plan_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Health checks",
+      "auth": {
+        "type": "noauth"
+      },
+      "item": [
+        {
+          "name": "BFF readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{bff_url}}/actuator/health/readiness",
+              "host": [
+                "{{bff_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ccm readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ccm_url}}/actuator/health/readiness",
+              "host": [
+                "{{ccm_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RPSP readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rpsp_url}}/actuator/health/readiness",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RPAM health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rpam_url}}/health",
+              "host": [
+                "{{rpam_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RPSP AI metrics (Prometheus)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{rpsp_url}}/actuator/prometheus",
+              "host": [
+                "{{rpsp_url}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Look for gen_ai_client_token_usage."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 2xx', () => pm.expect(pm.response.code).to.be.below(300));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

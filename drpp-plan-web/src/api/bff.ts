@@ -3,7 +3,8 @@ import { config } from '../config';
 /** UI shapes = the "bff" side of schemaMapping.json. */
 export type Plan = {
   id?: string;
-  employerName: string;
+  employerId: string;
+  employerName?: string;
   planName: string;
   planType: '401(k)' | '403(b)' | '457(b)';
   status?: 'Draft' | 'Active' | 'Closed';
@@ -19,6 +20,22 @@ export type AskResponse = {
   sources?: { document: string; excerpt: string; score?: number }[];
   disclaimer?: string;
   blocked?: boolean;
+};
+
+/** ccm-user-management's answer at sign-in (AccessDecision). */
+export type Session = {
+  allowed: boolean;
+  reason?: string;
+  user?: {
+    userId: string;
+    email: string;
+    firstName: string;
+    lastName: string;
+    role: 'TPA' | 'FP' | 'ASSOCIATE';
+    status: string;
+    tpaFirmId?: string;
+    employers: { employerId: string; legalName: string }[];
+  };
 };
 
 type Headers = () => Promise<Record<string, string>>;
@@ -38,6 +55,7 @@ async function call<T>(headers: Headers, path: string, init: RequestInit = {}): 
 }
 
 export const bff = {
+  session: (h: Headers) => call<Session>(h, '/bff/v1/session'),
   listPlans: (h: Headers) => call<Plan[]>(h, '/bff/v1/plans'),
   getPlan: (h: Headers, id: string) => call<Plan>(h, `/bff/v1/plans/${encodeURIComponent(id)}`),
   createPlan: (h: Headers, plan: Plan) =>

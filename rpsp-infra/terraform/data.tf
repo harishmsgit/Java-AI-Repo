@@ -22,12 +22,13 @@ resource "aws_security_group" "db" {
   }
 }
 
-# RPSP-SQL and RPAM-SQL: two separate RDS Postgres 16 instances (each service owns its data).
+# RPSP-SQL, RPAM-SQL and the ccm-user-management database: separate RDS Postgres 16 instances
+# (each service owns its data).
 # pgvector is available on RDS Postgres 16 as the "vector" extension (rpsp-sql V1 enables it).
 module "db" {
   source   = "terraform-aws-modules/rds/aws"
   version  = "~> 6.12"
-  for_each = toset(["rpsp", "rpam"])
+  for_each = toset(["rpsp", "rpam", "ccm"])
 
   identifier           = "${local.name}-${each.key}"
   engine               = "postgres"

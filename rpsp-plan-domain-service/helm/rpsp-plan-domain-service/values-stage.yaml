@@ -11,6 +11,7 @@ serviceAccount:
 env:
   SPRING_PROFILES_ACTIVE: "stage"
   RPAM_BASE_URL: "http://rpam-plan-service:8083"
+  CCM_BASE_URL: "http://ccm-user-management:8084"
   AWS_REGION: "us-east-1"
   AI_CHAT_PROVIDER: "bedrock-converse"
   AI_EMBEDDING_PROVIDER: "bedrock-titan"

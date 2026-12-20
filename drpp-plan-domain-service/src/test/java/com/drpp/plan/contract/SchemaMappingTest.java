@@ -16,7 +16,7 @@ class SchemaMappingTest {
     @Test
     void mapsUiPlanToRpspContract() {
         JsonNode ui = json.readTree("""
-            {"employerName":"Acme Corp","planName":"Acme 401(k) Plan","planType":"401(k)",
+            {"employerId":"EMP-000001","employerName":"Acme Corp","planName":"Acme 401(k) Plan","planType":"401(k)",
              "effectiveDate":"2027-01-01","employerMatchPercent":4,"autoEnrollPercent":3,
              "vestingSchedule":"3-year cliff","id":"ignored-because-read-only"}
             """);
@@ -24,6 +24,7 @@ class SchemaMappingTest {
         JsonNode rpsp = mapping.toRpsp("Plan", ui);
 
         assertThat(rpsp.at("/employer/legalName").asString()).isEqualTo("Acme Corp");
+        assertThat(rpsp.at("/employer/employerId").asString()).isEqualTo("EMP-000001");
         assertThat(rpsp.at("/plan/type").asString()).isEqualTo("K401");
         assertThat(rpsp.at("/vesting/scheduleCode").asString()).isEqualTo("CLIFF_3");
         assertThat(rpsp.at("/contribution/employerMatchPct").asInt()).isEqualTo(4);

@@ -42,6 +42,9 @@ locals {
     "rpsp-plan-domain-service/db-username" = { secure = false, owner = "rpsp-plan-domain-service" }
     "rpsp-plan-domain-service/db-password" = { secure = true, owner = "rpsp-plan-domain-service" }
     "rpsp-plan-domain-service/bedrock-chat-model-id" = { secure = false, owner = "rpsp-plan-domain-service" }
+    "ccm-user-management/db-url" = { secure = false, owner = "ccm-user-management" }
+    "ccm-user-management/db-username" = { secure = false, owner = "ccm-user-management" }
+    "ccm-user-management/db-password" = { secure = true, owner = "ccm-user-management" }
     "rpam-plan-service/database-url" = { secure = true, owner = "rpam-plan-service" }
     "rpsp-sql/flyway-url" = { secure = false, owner = "rpsp-sql" }
     "rpsp-sql/flyway-user" = { secure = false, owner = "rpsp-sql" }

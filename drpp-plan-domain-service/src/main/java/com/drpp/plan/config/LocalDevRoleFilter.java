@@ -26,7 +26,9 @@ class LocalDevRoleFilter extends OncePerRequestFilter {
         if (role == null || !ROLES.contains(role)) {
             role = "ASSOCIATE";
         }
-        var auth = new UsernamePasswordAuthenticationToken("local-dev-user", "n/a",
+        String user = req.getHeader("X-Dev-User");
+        var auth = new UsernamePasswordAuthenticationToken(
+                user == null || user.isBlank() ? "local-dev-user" : user, "n/a",
                 List.of(new SimpleGrantedAuthority("ROLE_" + role)));
         SecurityContextHolder.getContext().setAuthentication(auth);
         chain.doFilter(req, res);

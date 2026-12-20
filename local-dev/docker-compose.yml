@@ -1,5 +1,5 @@
 # Local laptop stack. Every service is still its own project; this file only wires them together.
-#   docker compose up -d rpsp-db rpam-db rpsp-migrate rpam-migrate ollama   (infra only, run apps from your IDE)
+#   docker compose up -d rpsp-db rpam-db ccm-db rpsp-migrate rpam-migrate ollama   (infra only, run apps from your IDE)
 #   docker compose up -d --build                                           (everything in containers)
 # Passwords here are local-only throwaways. Real values live in AWS SSM.
 name: retirement-plan-local
@@ -18,6 +18,13 @@ services:
     ports: ["5433:5432"]
     volumes: [ "./init/rpam-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro", "rpam-data:/var/lib/postgresql/data" ]
     healthcheck: { test: ["CMD", "pg_isready", "-U", "rpam_owner", "-d", "rpam"], interval: 5s, retries: 20 }
+
+  ccm-db:
+    image: postgres:16
+    environment: { POSTGRES_DB: ccm, POSTGRES_USER: ccm_owner, POSTGRES_PASSWORD: local-only-owner }
+    ports: ["5434:5432"]
+    volumes: [ "ccm-data:/var/lib/postgresql/data" ]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "ccm_owner", "-d", "ccm"], interval: 5s, retries: 20 }
 
   rpsp-migrate:
     build: ../rpsp-sql
@@ -45,6 +52,14 @@ services:
     #   docker compose exec ollama ollama pull llama3.2
     #   docker compose exec ollama ollama pull mxbai-embed-large
 
+  ccm-user-management:
+    build: ../ccm-user-management
+    depends_on: { ccm-db: { condition: service_healthy } }
+    environment:
+      SPRING_PROFILES_ACTIVE: local          # loads fictional seed users (tpa@local.test and others)
+      CCM_DB_URL: jdbc:postgresql://ccm-db:5432/ccm
+    ports: ["8084:8084"]
+
   rpam-plan-service:
     build: ../rpam-plan-service
     depends_on: { rpam-migrate: { condition: service_completed_successfully } }
@@ -60,6 +75,7 @@ services:
       SPRING_PROFILES_ACTIVE: local
       RPSP_DB_URL: jdbc:postgresql://rpsp-db:5432/rpsp
       RPAM_BASE_URL: http://rpam-plan-service:8083
+      CCM_BASE_URL: http://ccm-user-management:8084
       OLLAMA_BASE_URL: http://ollama:11434
     ports: ["8082:8082"]
 
@@ -68,6 +84,7 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: local
       RPSP_BASE_URL: http://rpsp-plan-domain-service:8082
+      CCM_BASE_URL: http://ccm-user-management:8084
       WEB_ORIGIN: http://localhost:8080
     ports: ["8081:8081"]
 
@@ -81,4 +98,5 @@ services:
 volumes:
   rpsp-data:
   rpam-data:
+  ccm-data:
   ollama-models:

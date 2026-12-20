@@ -11,6 +11,7 @@ serviceAccount:
 env:
   SPRING_PROFILES_ACTIVE: "stage"
   RPSP_BASE_URL: "http://rpsp-plan-domain-service:8082"
+  CCM_BASE_URL: "http://ccm-user-management:8084"
   WEB_ORIGIN: "https://plans-stage.example.com"
 probes:
   readiness: /actuator/health/readiness

@@ -1,11 +1,12 @@
 import { OktaAuth } from '@okta/okta-auth-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { config, ROLES, type Role } from '../config';
+import { config, DEV_USERS, type Role } from '../config';
 
 /**
  * Okta login with Authorization Code + PKCE (no client secret in the browser).
  * The access token is a JWT; its "groups" claim (RP_TPA, RP_FP, RP_ASSOCIATE) gives the roles.
- * In authMode 'local' there is no Okta: you pick a role and it is sent as X-Dev-Role.
+ * In authMode 'local' there is no Okta: you pick a seeded user, sent as X-Dev-User and X-Dev-Role.
+ * Either way, ccm-user-management decides next whether this person may use the platform (see useSession).
  */
 export const oktaAuth =
   config.authMode === 'okta'
@@ -13,7 +14,7 @@ export const oktaAuth =
         issuer: config.oktaIssuer,
         clientId: config.oktaClientId,
         redirectUri: `${window.location.origin}/login/callback`,
-        scopes: ['openid', 'profile', 'email', 'groups', 'plans.read', 'plans.write', 'plans.ask'],
+        scopes: ['openid', 'profile', 'email', 'offline_access', 'plans.read', 'plans.write', 'plans.ask'],
         pkce: true,
       })
     : null;
@@ -23,8 +24,8 @@ type AuthState = {
   signedIn: boolean;
   userName: string;
   roles: Role[];
-  devRole: Role;
-  setDevRole: (r: Role) => void;
+  devUser: string;
+  setDevUser: (email: string) => void;
   signIn: () => void;
   signOut: () => void;
   authHeaders: () => Promise<Record<string, string>>;
@@ -39,7 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
   const [userName, setUserName] = useState('');
   const [roles, setRoles] = useState<Role[]>([]);
-  const [devRole, setDevRole] = useState<Role>('ASSOCIATE');
+  const [devUser, setDevUser] = useState<string>(DEV_USERS[0].email);
+  const devRole = DEV_USERS.find((u) => u.email === devUser)?.role ?? 'ASSOCIATE';
 
   useEffect(() => {
     if (!oktaAuth) {
@@ -69,12 +71,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signedIn,
     userName,
     roles: oktaAuth ? roles : [devRole],
-    devRole,
-    setDevRole: (r) => (ROLES.includes(r) ? setDevRole(r) : undefined),
+    devUser,
+    setDevUser: (email) => (DEV_USERS.some((u) => u.email === email) ? setDevUser(email) : undefined),
     signIn: () => void oktaAuth?.signInWithRedirect(),
     signOut: () => void oktaAuth?.signOut(),
     authHeaders: async (): Promise<Record<string, string>> => {
-      if (!oktaAuth) return { 'X-Dev-Role': devRole };
+      if (!oktaAuth) return { 'X-Dev-Role': devRole, 'X-Dev-User': devUser };
       const token = oktaAuth.getAccessToken();
       return token ? { Authorization: `Bearer ${token}` } : {};
     },

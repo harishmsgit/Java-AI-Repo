@@ -1,6 +1,6 @@
 {
-  "$comment": "Single source of truth for the contract between drpp-plan-domain-service (BFF, consumer) and rpsp-plan-domain-service (producer). Both services copy this file into their classpath at build time. Change it with a version bump and update both services in the same pull request.",
-  "contractVersion": "1.0.0",
+  "$comment": "Single source of truth for the contract between drpp-plan-domain-service (BFF, consumer) and rpsp-plan-domain-service (producer). Both services copy this file into their classpath at build time. Change it with a version bump and update both services in the same pull request. v1.1.0: plans carry employerId (employers and user access come from ccm-user-management).",
+  "contractVersion": "1.1.0",
   "consumer": "drpp-plan-domain-service",
   "producer": "rpsp-plan-domain-service",
   "models": {
@@ -15,10 +15,17 @@
           "readOnly": true
         },
         {
+          "bff": "employerId",
+          "rpsp": "employer.employerId",
+          "type": "string",
+          "required": true
+        },
+        {
           "bff": "employerName",
           "rpsp": "employer.legalName",
           "type": "string",
-          "required": true
+          "required": false,
+          "$comment": "Filled in by the BFF from ccm-user-management for the chosen employerId."
         },
         {
           "bff": "planName",
@@ -140,6 +147,25 @@
     }
   },
   "operations": {
+    "getSession": {
+      "bff": {
+        "method": "GET",
+        "path": "/bff/v1/session"
+      },
+      "ccm": {
+        "method": "POST",
+        "path": "/api/v1/users/me/login-check"
+      },
+      "producer": "ccm-user-management",
+      "request": null,
+      "response": "passthrough (AccessDecision)",
+      "roles": [
+        "TPA",
+        "FP",
+        "ASSOCIATE"
+      ],
+      "$comment": "Not an RPSP operation. Listed so the whole BFF surface is in one contract."
+    },
     "listPlans": {
       "bff": {
         "method": "GET",

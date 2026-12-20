@@ -87,6 +87,10 @@ spring:
 rpam:
   base-url: ${RPAM_BASE_URL:http://localhost:8083}
 
+# User source of truth: status, role, TPA firm, employer access.
+ccm:
+  base-url: ${CCM_BASE_URL:http://localhost:8084}
+
 app:
   ai:
     rag:

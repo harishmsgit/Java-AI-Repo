@@ -9,10 +9,9 @@ whether you can move on. Values in `CAPS` or marked `REPLACE_ME` are yours to fi
 
 1. Install: JDK 21, Maven 3.9, Node 22, Python 3.13, Docker Desktop, AWS CLI v2, Terraform 1.9+,
    kubectl, Helm 3, psql.
-2. Create one Git repository per folder: `drpp-plan-web`, `drpp-plan-domain-service`,
-   `rpsp-plan-domain-service`, `rpsp-sql`, `rpam-plan-service`, `rpam-sql`,
-   `rppm-external-secrets`, `rpsp-infra` (plus `local-dev` if you want it shared).
-3. Push each folder to its repository.
+2. The repositories already exist as private `java-ai-*` repos under your GitHub account (one per service,
+   including `java-ai-ccm-user-management`). Clone them side by side into folders named without the `java-ai-` prefix.
+3. Get `local-dev/` and `postman/` from Java-AI-Repo.
 4. Accounts you will need later: an AWS account, an Okta Integrator (developer) org, and GitHub.
 
 **Done when** every repository has its code and `mvn test` / `npm run build` / `pytest` pass on your machine.
@@ -23,12 +22,14 @@ whether you can move on. Values in `CAPS` or marked `REPLACE_ME` are yours to fi
 
 ```bash
 cd local-dev
-docker compose up -d rpsp-db rpam-db rpsp-migrate rpam-migrate ollama
+docker compose up -d rpsp-db rpam-db ccm-db rpsp-migrate rpam-migrate ollama
 docker compose exec ollama ollama pull llama3.2
 docker compose exec ollama ollama pull mxbai-embed-large
 ```
 Then start the apps from your IDE or terminal, each in its own folder:
 ```bash
+# ccm-user-management (loads fictional users: associate@, tpa@, fp@, pending@local.test)
+mvn spring-boot:run -Dspring-boot.run.profiles=local
 # rpam-plan-service
 DATABASE_URL=postgresql+psycopg://rpam_app:local-only-password@localhost:5433/rpam AUTH_DISABLED=true uvicorn app.main:app --port 8083
 # rpsp-plan-domain-service
@@ -41,10 +42,11 @@ npm run dev
 Or build and run all of it in containers: `docker compose up -d --build`.
 
 Try it at http://localhost:5173:
-1. Pick role **ASSOCIATE**, create a plan (401(k), match 4%, auto-enroll 3%, 3-year cliff).
+1. Sign in as **Asha (Associate)**, create a plan for Acme Manufacturing (401(k), match 4%, auto-enroll 3%, 3-year cliff).
 2. Open the plan and upload a sample plan document (a PDF or Word summary plan description).
 3. Ask: "When does the employer match vest?" and "What is the auto-enrollment rate?"
-4. Switch to **FP**: you can read and ask, but the "New plan" form is gone.
+4. Switch to **Fiona (FP)**: you only see Initech's plans and the "New plan" form is gone.
+   Switch to **Pat (TPA, pending)**: the portal explains the account is still being set up (ccm login gate).
 5. Check the downstream copy: `curl localhost:8083/api/v1/plan-accounts/<plan id>`.
 
 **Done when** the plan shows in RPAM, and the assistant answers with sources from your document.
@@ -73,14 +75,14 @@ Things to try:
 
 ## Step 3. Set up Okta (identity and JWT)
 
-In the Okta admin console:
+The full click-by-click guide, checked against current Okta docs, is `OKTA_JWT_SETUP.md`. In short:
 1. **Security > API > Authorization Servers > Add**: name `retirement-plan`, audience `api://retirement-plan`.
    Note the issuer URL, for example `https://YOUR_OKTA_DOMAIN/oauth2/aus...`.
 2. **Scopes**: add `plans.read`, `plans.write`, `plans.ask`, `rpam.write`.
 3. **Directory > Groups**: create `RP_TPA`, `RP_FP`, `RP_ASSOCIATE` and add test users.
 4. **Claims** on the authorization server:
    - `groups` in the access token, value type Groups, filter "starts with" `RP_`.
-   - `tpa_firm_id` in the access token from a user profile attribute (add the attribute to the user profile first).
+   - `email` in the access token, value type Expression, `user.email` (ccm links the Okta account by email on first sign-in).
 5. **Applications > Create App Integration > OIDC > Single-Page Application** for DRPP-Plan-Web:
    grant type Authorization Code (PKCE), sign-in redirect `http://localhost:5173/login/callback`
    plus each env's `https://plans-<env>.example.com/login/callback`, sign-out redirect the site root.
@@ -93,7 +95,11 @@ In the Okta admin console:
    `OKTA_ISSUER` and `OKTA_AUDIENCE` env vars, and set `authMode: 'okta'` plus the issuer and SPA
    client id in `drpp-plan-web/public/config.js`.
 
-**Done when** a test user in `RP_FP` signs in, sees plans, and gets 403 when calling POST `/bff/v1/plans`.
+9. Add each Okta test user to ccm-user-management with the same email and role (Postman: "Create user",
+   "Set employer access", "Activate user").
+
+**Done when** a test user in `RP_FP` signs in, `GET /bff/v1/session` says `allowed: true`, they see their employers' plans,
+and they get 403 when calling POST `/bff/v1/plans`.
 
 ---
 
@@ -127,6 +133,7 @@ In the Okta admin console:
    -- on the rpam instance
    CREATE USER rpam_app WITH PASSWORD 'GENERATE_A_STRONG_ONE';
    ```
+   ccm-user-management migrates its own schema at start-up, so it connects as `ccm_owner` (the RDS master user of the ccm instance).
 3. Keep these passwords only long enough to put them in SSM in Step 6.
 
 **Done when** both app users exist.
@@ -153,6 +160,7 @@ In the Okta admin console:
    | `rpsp-plan-domain-service/db-url` | `jdbc:postgresql://<rpsp endpoint>:5432/rpsp?sslmode=require` |
    | `rpsp-plan-domain-service/db-username` / `db-password` | `rpsp_app` / its password |
    | `rpsp-plan-domain-service/bedrock-chat-model-id` | chat model id enabled in Step 4 |
+   | `ccm-user-management/db-url` / `db-username` / `db-password` | `jdbc:postgresql://<ccm endpoint>:5432/ccm?sslmode=require` / `ccm_owner` / its password |
    | `rpam-plan-service/database-url` | `postgresql+psycopg://rpam_app:<pw>@<rpam endpoint>:5432/rpam?sslmode=require` |
    | `rpsp-sql/flyway-url`, `flyway-user`, `flyway-password`, `app-user` | rpsp JDBC URL, `rpsp_owner`, master password, `rpsp_app` |
    | `rpam-sql/flyway-url`, `flyway-user`, `flyway-password`, `app-user` | rpam JDBC URL, `rpam_owner`, master password, `rpam_app` |
@@ -179,10 +187,11 @@ In the Okta admin console:
 
 Deploy in this order the first time (the pipelines do it for you afterwards):
 1. `rpsp-sql` and `rpam-sql` (migration Jobs)
-2. `rpam-plan-service`
-3. `rpsp-plan-domain-service`
-4. `drpp-plan-domain-service`
-5. `drpp-plan-web`
+2. `ccm-user-management`, then add your first associate user (Postman "Create user", "Activate user")
+3. `rpam-plan-service`
+4. `rpsp-plan-domain-service`
+5. `drpp-plan-domain-service`
+6. `drpp-plan-web`
 
 Manual equivalent for one service:
 ```bash
@@ -192,7 +201,9 @@ helm upgrade --install rpsp-plan-domain-service helm/rpsp-plan-domain-service \
 Smoke test in dev: sign in as each role, create a plan, upload a document, ask a question,
 check RPAM got the plan, and check `/actuator/health` on each service.
 
-**Done when** all five deployments are healthy and the smoke test passes for all three roles.
+Postman: import `postman/` from Java-AI-Repo, choose the `retirement-plan-dev` environment.
+
+**Done when** all six deployments are healthy and the smoke test passes for all three roles.
 
 ---
 

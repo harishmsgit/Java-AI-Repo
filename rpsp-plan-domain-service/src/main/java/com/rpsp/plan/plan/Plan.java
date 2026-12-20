@@ -20,6 +20,9 @@ public class Plan {
     @Column(name = "plan_id")
     private String planId;
 
+    @Column(name = "employer_id")
+    private String employerId;
+
     @Column(name = "employer_legal_name", nullable = false)
     private String employerLegalName;
 
@@ -62,10 +65,11 @@ public class Plan {
     protected Plan() {
     }
 
-    public Plan(String planId, String employerLegalName, String planName, PlanType planType, LocalDate effectiveDate,
+    public Plan(String planId, String employerId, String employerLegalName, String planName, PlanType planType, LocalDate effectiveDate,
                 BigDecimal employerMatchPct, BigDecimal autoEnrollPct, VestingSchedule vestingSchedule,
                 String tpaFirmId, String createdBy) {
         this.planId = planId;
+        this.employerId = employerId;
         this.employerLegalName = employerLegalName;
         this.planName = planName;
         this.planType = planType;
@@ -81,6 +85,7 @@ public class Plan {
     }
 
     public String getPlanId() { return planId; }
+    public String getEmployerId() { return employerId; }
     public String getEmployerLegalName() { return employerLegalName; }
     public String getPlanName() { return planName; }
     public PlanType getPlanType() { return planType; }

@@ -3,9 +3,10 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { bff, type Plan } from '../api/bff';
 import { useAuth } from '../auth/auth';
+import { useSession } from '../auth/useSession';
 
 const EMPTY: Plan = {
-  employerName: '',
+  employerId: '',
   planName: '',
   planType: '401(k)',
   effectiveDate: '2027-01-01',
@@ -16,6 +17,8 @@ const EMPTY: Plan = {
 
 export function PlansPage() {
   const auth = useAuth();
+  const session = useSession();
+  const employers = session.data?.user?.employers ?? [];
   const qc = useQueryClient();
   const canCreate = auth.roles.some((r) => r === 'TPA' || r === 'ASSOCIATE');
   const plans = useQuery({ queryKey: ['plans', auth.roles], queryFn: () => bff.listPlans(auth.authHeaders) });
@@ -60,7 +63,12 @@ export function PlansPage() {
       {canCreate && (
         <form className="card" onSubmit={submit}>
           <h2>New plan</h2>
-          <label>Employer<input required value={form.employerName} onChange={(e) => set('employerName', e.target.value)} /></label>
+          <label>Employer
+            <select required value={form.employerId} onChange={(e) => set('employerId', e.target.value)}>
+              <option value="">Choose an employer</option>
+              {employers.map((e) => <option key={e.employerId} value={e.employerId}>{e.legalName}</option>)}
+            </select>
+          </label>
           <label>Plan name<input required value={form.planName} onChange={(e) => set('planName', e.target.value)} /></label>
           <label>Type
             <select value={form.planType} onChange={(e) => set('planType', e.target.value as Plan['planType'])}>

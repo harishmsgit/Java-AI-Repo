@@ -14,7 +14,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** "local" profile only: act as the role in X-Dev-Role (default ASSOCIATE). */
+/** "local" profile only: act as the role in X-Dev-Role (default ASSOCIATE) and the user in X-Dev-User. */
 class LocalDevRoleFilter extends OncePerRequestFilter {
 
     private static final Set<String> ROLES = Set.of("TPA", "FP", "ASSOCIATE");
@@ -26,8 +26,9 @@ class LocalDevRoleFilter extends OncePerRequestFilter {
         if (role == null || !ROLES.contains(role)) {
             role = "ASSOCIATE";
         }
+        String user = req.getHeader("X-Dev-User");
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                "local-dev-user", "n/a", List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                user == null || user.isBlank() ? "local-dev-user" : user, "n/a", List.of(new SimpleGrantedAuthority("ROLE_" + role))));
         chain.doFilter(req, res);
     }
 }

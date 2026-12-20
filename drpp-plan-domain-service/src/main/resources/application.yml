@@ -20,6 +20,10 @@ spring:
 rpsp:
   base-url: ${RPSP_BASE_URL:http://localhost:8082}
 
+# User source of truth (login gate, employer access)
+ccm:
+  base-url: ${CCM_BASE_URL:http://localhost:8084}
+
 app:
   cors:
     allowed-origins: ${WEB_ORIGIN:http://localhost:5173}

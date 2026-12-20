@@ -35,6 +35,7 @@ mvn test                                                # unit + contract tests
 
 ## Security
 - Resource server: validates the user's Okta token relayed by the BFF; `@PreAuthorize` per endpoint.
-- A TPA only sees plans of their firm (custom claim `tpa_firm_id`, an assumption to confirm in Okta).
+- Row-level access from ccm-user-management (`UserDirectory`, cached 60 seconds): a TPA or FP only sees and
+  creates plans for the employers assigned to them; associates see all.
 - RPSP to RPAM uses Okta client credentials (`rpam` registration, scope `rpam.write`).
 - Bedrock access is through the pod's IAM role (IRSA). No AWS keys.
