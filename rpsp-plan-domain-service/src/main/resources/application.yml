@@ -1,0 +1,104 @@
+server:
+  port: 8082
+  shutdown: graceful
+
+spring:
+  application:
+    name: rpsp-plan-domain-service
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  # ---- RPSP-SQL (Postgres + pgvector). Schema is owned by the rpsp-sql Flyway project. ----
+  datasource:
+    url: ${RPSP_DB_URL:jdbc:postgresql://localhost:5432/rpsp}
+    username: ${RPSP_DB_USERNAME:rpsp_app}
+    password: ${RPSP_DB_PASSWORD:local-only-password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+  # ---- Okta ----
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OKTA_ISSUER:https://YOUR_OKTA_DOMAIN/oauth2/default}
+          audiences: ${OKTA_AUDIENCE:api://retirement-plan}
+      client:
+        registration:
+          rpam:
+            provider: okta
+            client-id: ${RPSP_TO_RPAM_CLIENT_ID:REPLACE_ME}
+            client-secret: ${RPSP_TO_RPAM_CLIENT_SECRET:REPLACE_ME}
+            authorization-grant-type: client_credentials
+            scope: rpam.write
+        provider:
+          okta:
+            token-uri: ${OKTA_ISSUER:https://YOUR_OKTA_DOMAIN/oauth2/default}/v1/token
+
+  # ---- Spring AI ----
+  ai:
+    model:
+      chat: ${AI_CHAT_PROVIDER:bedrock-converse}        # bedrock-converse | ollama
+      embedding: ${AI_EMBEDDING_PROVIDER:bedrock-titan} # bedrock-titan | ollama
+    bedrock:
+      aws:
+        region: ${AWS_REGION:us-east-1}   # credentials come from the pod's IAM role (IRSA), never from keys
+      converse:
+        chat:
+          options:
+            model: ${BEDROCK_CHAT_MODEL_ID:REPLACE_WITH_A_BEDROCK_MODEL_ID_ENABLED_IN_YOUR_ACCOUNT}
+            temperature: 0.1
+            max-tokens: 800
+      titan:
+        embedding:
+          model: amazon.titan-embed-text-v2:0
+          input-type: text
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${OLLAMA_CHAT_MODEL:llama3.2}
+          temperature: 0.1
+      embedding:
+        options:
+          model: mxbai-embed-large   # 1024 dimensions, same as Titan v2, so one table works for both
+    vectorstore:
+      pgvector:
+        initialize-schema: false     # table is created by rpsp-sql (V3__ai_tables.sql)
+        dimensions: 1024
+        distance-type: cosine-distance
+        index-type: hnsw
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: never # table is created by rpsp-sql
+      client:
+        observations:
+          log-prompt: false          # do not log prompts (they can contain plan data)
+
+rpam:
+  base-url: ${RPAM_BASE_URL:http://localhost:8083}
+
+app:
+  ai:
+    rag:
+      top-k: 4
+      similarity-threshold: 0.5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

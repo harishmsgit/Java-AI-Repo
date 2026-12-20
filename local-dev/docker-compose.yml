@@ -1,0 +1,84 @@
+# Local laptop stack. Every service is still its own project; this file only wires them together.
+#   docker compose up -d rpsp-db rpam-db rpsp-migrate rpam-migrate ollama   (infra only, run apps from your IDE)
+#   docker compose up -d --build                                           (everything in containers)
+# Passwords here are local-only throwaways. Real values live in AWS SSM.
+name: retirement-plan-local
+
+services:
+  rpsp-db:
+    image: pgvector/pgvector:pg16
+    environment: { POSTGRES_DB: rpsp, POSTGRES_USER: rpsp_owner, POSTGRES_PASSWORD: local-only-owner }
+    ports: ["5432:5432"]
+    volumes: [ "./init/rpsp-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro", "rpsp-data:/var/lib/postgresql/data" ]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "rpsp_owner", "-d", "rpsp"], interval: 5s, retries: 20 }
+
+  rpam-db:
+    image: pgvector/pgvector:pg16
+    environment: { POSTGRES_DB: rpam, POSTGRES_USER: rpam_owner, POSTGRES_PASSWORD: local-only-owner }
+    ports: ["5433:5432"]
+    volumes: [ "./init/rpam-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro", "rpam-data:/var/lib/postgresql/data" ]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "rpam_owner", "-d", "rpam"], interval: 5s, retries: 20 }
+
+  rpsp-migrate:
+    build: ../rpsp-sql
+    depends_on: { rpsp-db: { condition: service_healthy } }
+    environment:
+      FLYWAY_URL: jdbc:postgresql://rpsp-db:5432/rpsp
+      FLYWAY_USER: rpsp_owner
+      FLYWAY_PASSWORD: local-only-owner
+      FLYWAY_PLACEHOLDERS_APP_USER: rpsp_app
+
+  rpam-migrate:
+    build: ../rpam-sql
+    depends_on: { rpam-db: { condition: service_healthy } }
+    environment:
+      FLYWAY_URL: jdbc:postgresql://rpam-db:5432/rpam
+      FLYWAY_USER: rpam_owner
+      FLYWAY_PASSWORD: local-only-owner
+      FLYWAY_PLACEHOLDERS_APP_USER: rpam_app
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ "ollama-models:/root/.ollama" ]
+    # After it starts, pull the two models once:
+    #   docker compose exec ollama ollama pull llama3.2
+    #   docker compose exec ollama ollama pull mxbai-embed-large
+
+  rpam-plan-service:
+    build: ../rpam-plan-service
+    depends_on: { rpam-migrate: { condition: service_completed_successfully } }
+    environment:
+      DATABASE_URL: postgresql+psycopg://rpam_app:local-only-password@rpam-db:5432/rpam
+      AUTH_DISABLED: "true"
+    ports: ["8083:8083"]
+
+  rpsp-plan-domain-service:
+    build: ../rpsp-plan-domain-service
+    depends_on: { rpsp-migrate: { condition: service_completed_successfully } }
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      RPSP_DB_URL: jdbc:postgresql://rpsp-db:5432/rpsp
+      RPAM_BASE_URL: http://rpam-plan-service:8083
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports: ["8082:8082"]
+
+  drpp-plan-domain-service:
+    build: ../drpp-plan-domain-service
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      RPSP_BASE_URL: http://rpsp-plan-domain-service:8082
+      WEB_ORIGIN: http://localhost:8080
+    ports: ["8081:8081"]
+
+  drpp-plan-web:
+    build: ../drpp-plan-web
+    environment:
+      AUTH_MODE: local
+      BFF_BASE_URL: http://localhost:8081
+    ports: ["8080:8080"]
+
+volumes:
+  rpsp-data:
+  rpam-data:
+  ollama-models:

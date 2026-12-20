@@ -1,0 +1,6 @@
+apiVersion: v2
+name: drpp-plan-domain-service
+description: Helm chart for drpp-plan-domain-service
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

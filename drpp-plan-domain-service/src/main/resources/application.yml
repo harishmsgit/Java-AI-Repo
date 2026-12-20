@@ -1,0 +1,35 @@
+server:
+  port: 8081
+  shutdown: graceful
+
+spring:
+  application:
+    name: drpp-plan-domain-service
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Values come from AWS SSM through the RPPM-External-Secrets Kubernetes secret (env vars).
+          issuer-uri: ${OKTA_ISSUER:https://YOUR_OKTA_DOMAIN/oauth2/default}
+          audiences: ${OKTA_AUDIENCE:api://retirement-plan}
+
+rpsp:
+  base-url: ${RPSP_BASE_URL:http://localhost:8082}
+
+app:
+  cors:
+    allowed-origins: ${WEB_ORIGIN:http://localhost:5173}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

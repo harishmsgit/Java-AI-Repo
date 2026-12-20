@@ -1,0 +1,11 @@
+# Laptop run: Postgres + Ollama from docker compose, no Okta, no AWS.
+#   mvn spring-boot:run -Dspring-boot.run.profiles=local
+spring:
+  ai:
+    model:
+      chat: ollama
+      embedding: ollama
+logging:
+  level:
+    com.rpsp: DEBUG
+    org.springframework.ai.chat.client.advisor: DEBUG

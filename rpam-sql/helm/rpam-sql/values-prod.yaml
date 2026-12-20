@@ -1,0 +1,5 @@
+environment: prod
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/rpam-sql
+  tag: "0.1.0"
+secretName: rpam-sql-migration-secrets

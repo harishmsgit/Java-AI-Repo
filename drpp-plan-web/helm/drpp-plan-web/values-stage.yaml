@@ -1,0 +1,27 @@
+# drpp-plan-web on stage. Placeholders: AWS account 111122223333, example.com hosts, certificate ARN.
+environment: stage
+replicas: 2
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/drpp-plan-web
+  tag: "0.1.0"   # CI sets --set image.tag=<git sha>
+port: 8080
+secretName: drpp-plan-web-config
+serviceAccount:
+  roleArn: ""
+env:
+  AUTH_MODE: "okta"
+  BFF_BASE_URL: "https://plans-api-stage.example.com"
+probes:
+  readiness: /
+  liveness: /
+  initialDelaySeconds: 5
+resources:
+  requests: { cpu: 250m, memory: 128Mi }
+  limits: { memory: 256Mi }
+autoscaling:
+  enabled: false
+  maxReplicas: 3
+ingress:
+  enabled: true
+  host: plans-stage.example.com
+  certificateArn: arn:aws:acm:us-east-1:111122223333:certificate/REPLACE_ME

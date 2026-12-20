@@ -1,0 +1,30 @@
+# rpsp-plan-domain-service on dev. Placeholders: AWS account 111122223333, example.com hosts, certificate ARN.
+environment: dev
+replicas: 1
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/rpsp-plan-domain-service
+  tag: "0.1.0"   # CI sets --set image.tag=<git sha>
+port: 8082
+secretName: rpsp-plan-domain-service-secrets
+serviceAccount:
+  roleArn: "arn:aws:iam::111122223333:role/retirement-plan-dev-rpsp-plan-domain-service"   # Bedrock invoke permission (rpsp-infra)
+env:
+  SPRING_PROFILES_ACTIVE: "dev"
+  RPAM_BASE_URL: "http://rpam-plan-service:8083"
+  AWS_REGION: "us-east-1"
+  AI_CHAT_PROVIDER: "bedrock-converse"
+  AI_EMBEDDING_PROVIDER: "bedrock-titan"
+probes:
+  readiness: /actuator/health/readiness
+  liveness: /actuator/health/liveness
+  initialDelaySeconds: 30
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { memory: 1Gi }
+autoscaling:
+  enabled: false
+  maxReplicas: 2
+ingress:
+  enabled: false
+  host: ""
+  certificateArn: arn:aws:acm:us-east-1:111122223333:certificate/REPLACE_ME

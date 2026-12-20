@@ -1,0 +1,5 @@
+# Local run without Okta: mvn spring-boot:run -Dspring-boot.run.profiles=local
+# Send X-Dev-Role: TPA | FP | ASSOCIATE to act as a role.
+logging:
+  level:
+    com.drpp: DEBUG

@@ -1,0 +1,88 @@
+# CI/CD for drpp-plan-domain-service only. Every service has its own pipeline and deploys on its own.
+name: drpp-plan-domain-service
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  id-token: write   # GitHub OIDC -> AWS role
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - run: mvn -B verify
+
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/drpp-plan-domain-service:${{ github.sha }}
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+  deploy-dev:
+    needs: image
+    runs-on: ubuntu-latest
+    environment: dev            # stage and prod: add required reviewers in GitHub settings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}   # GitHub OIDC role, no stored AWS keys
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: aws eks update-kubeconfig --name retirement-plan-dev
+      - uses: azure/setup-helm@v4
+      - run: >
+          helm upgrade --install drpp-plan-domain-service helm/drpp-plan-domain-service
+          -n retirement-plan-dev -f helm/drpp-plan-domain-service/values-dev.yaml
+          --set image.tag=${{ github.sha }} --wait --timeout 5m
+
+  deploy-stage:
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: stage            # stage and prod: add required reviewers in GitHub settings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}   # GitHub OIDC role, no stored AWS keys
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: aws eks update-kubeconfig --name retirement-plan-stage
+      - uses: azure/setup-helm@v4
+      - run: >
+          helm upgrade --install drpp-plan-domain-service helm/drpp-plan-domain-service
+          -n retirement-plan-stage -f helm/drpp-plan-domain-service/values-stage.yaml
+          --set image.tag=${{ github.sha }} --wait --timeout 5m
+
+  deploy-prod:
+    needs: deploy-stage
+    runs-on: ubuntu-latest
+    environment: prod            # stage and prod: add required reviewers in GitHub settings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}   # GitHub OIDC role, no stored AWS keys
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: aws eks update-kubeconfig --name retirement-plan-prod
+      - uses: azure/setup-helm@v4
+      - run: >
+          helm upgrade --install drpp-plan-domain-service helm/drpp-plan-domain-service
+          -n retirement-plan-prod -f helm/drpp-plan-domain-service/values-prod.yaml
+          --set image.tag=${{ github.sha }} --wait --timeout 5m

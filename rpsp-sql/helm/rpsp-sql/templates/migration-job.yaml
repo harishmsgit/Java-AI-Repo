@@ -1,0 +1,21 @@
+# Runs Flyway once per deploy. CI deploys this chart BEFORE the service chart.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Chart.Name }}-migrate-{{ .Values.image.tag | replace "." "-" | trunc 20 | trimSuffix "-" }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    environment: {{ .Values.environment }}
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: flyway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}   # FLYWAY_URL, FLYWAY_USER, FLYWAY_PASSWORD, FLYWAY_PLACEHOLDERS_APP_USER

@@ -1,0 +1,5 @@
+environment: stage
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/rpsp-sql
+  tag: "0.1.0"
+secretName: rpsp-sql-migration-secrets

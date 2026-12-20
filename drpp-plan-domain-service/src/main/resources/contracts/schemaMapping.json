@@ -1,0 +1,241 @@
+{
+  "$comment": "Single source of truth for the contract between drpp-plan-domain-service (BFF, consumer) and rpsp-plan-domain-service (producer). Both services copy this file into their classpath at build time. Change it with a version bump and update both services in the same pull request.",
+  "contractVersion": "1.0.0",
+  "consumer": "drpp-plan-domain-service",
+  "producer": "rpsp-plan-domain-service",
+  "models": {
+    "Plan": {
+      "description": "A retirement plan offered by an employer.",
+      "fields": [
+        {
+          "bff": "id",
+          "rpsp": "planId",
+          "type": "string",
+          "required": false,
+          "readOnly": true
+        },
+        {
+          "bff": "employerName",
+          "rpsp": "employer.legalName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "bff": "planName",
+          "rpsp": "plan.name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "bff": "planType",
+          "rpsp": "plan.type",
+          "type": "enum",
+          "required": true,
+          "values": {
+            "401(k)": "K401",
+            "403(b)": "K403B",
+            "457(b)": "G457B"
+          }
+        },
+        {
+          "bff": "status",
+          "rpsp": "plan.status",
+          "type": "enum",
+          "required": false,
+          "readOnly": true,
+          "values": {
+            "Draft": "DRAFT",
+            "Active": "ACTIVE",
+            "Closed": "CLOSED"
+          }
+        },
+        {
+          "bff": "effectiveDate",
+          "rpsp": "plan.effectiveDate",
+          "type": "date",
+          "required": true
+        },
+        {
+          "bff": "employerMatchPercent",
+          "rpsp": "contribution.employerMatchPct",
+          "type": "number",
+          "required": true
+        },
+        {
+          "bff": "autoEnrollPercent",
+          "rpsp": "contribution.autoEnrollPct",
+          "type": "number",
+          "required": false
+        },
+        {
+          "bff": "vestingSchedule",
+          "rpsp": "vesting.scheduleCode",
+          "type": "enum",
+          "required": true,
+          "values": {
+            "Immediate": "IMMEDIATE",
+            "3-year cliff": "CLIFF_3",
+            "6-year graded": "GRADED_6"
+          }
+        },
+        {
+          "bff": "tpaFirmId",
+          "rpsp": "tpa.firmId",
+          "type": "string",
+          "required": false
+        }
+      ]
+    },
+    "AskRequest": {
+      "description": "A question for the plan assistant (RAG).",
+      "fields": [
+        {
+          "bff": "question",
+          "rpsp": "query.text",
+          "type": "string",
+          "required": true
+        },
+        {
+          "bff": "conversationId",
+          "rpsp": "query.conversationId",
+          "type": "string",
+          "required": false
+        }
+      ]
+    },
+    "AskResponse": {
+      "description": "The plan assistant's grounded answer.",
+      "fields": [
+        {
+          "bff": "answer",
+          "rpsp": "answer.text",
+          "type": "string",
+          "required": true
+        },
+        {
+          "bff": "sources",
+          "rpsp": "answer.sources",
+          "type": "array",
+          "required": false
+        },
+        {
+          "bff": "disclaimer",
+          "rpsp": "answer.disclaimer",
+          "type": "string",
+          "required": false
+        },
+        {
+          "bff": "blocked",
+          "rpsp": "answer.blocked",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "bff": "conversationId",
+          "rpsp": "answer.conversationId",
+          "type": "string",
+          "required": false
+        }
+      ]
+    }
+  },
+  "operations": {
+    "listPlans": {
+      "bff": {
+        "method": "GET",
+        "path": "/bff/v1/plans"
+      },
+      "rpsp": {
+        "method": "GET",
+        "path": "/api/v1/plans"
+      },
+      "request": null,
+      "response": "Plan[]",
+      "roles": [
+        "TPA",
+        "FP",
+        "ASSOCIATE"
+      ]
+    },
+    "getPlan": {
+      "bff": {
+        "method": "GET",
+        "path": "/bff/v1/plans/{id}"
+      },
+      "rpsp": {
+        "method": "GET",
+        "path": "/api/v1/plans/{id}"
+      },
+      "request": null,
+      "response": "Plan",
+      "roles": [
+        "TPA",
+        "FP",
+        "ASSOCIATE"
+      ]
+    },
+    "createPlan": {
+      "bff": {
+        "method": "POST",
+        "path": "/bff/v1/plans"
+      },
+      "rpsp": {
+        "method": "POST",
+        "path": "/api/v1/plans"
+      },
+      "request": "Plan",
+      "response": "Plan",
+      "roles": [
+        "TPA",
+        "ASSOCIATE"
+      ]
+    },
+    "uploadPlanDocument": {
+      "bff": {
+        "method": "POST",
+        "path": "/bff/v1/plans/{id}/documents"
+      },
+      "rpsp": {
+        "method": "POST",
+        "path": "/api/v1/plans/{id}/documents"
+      },
+      "request": "multipart/form-data (field: file)",
+      "response": "passthrough",
+      "roles": [
+        "ASSOCIATE"
+      ]
+    },
+    "extractPlanFeatures": {
+      "bff": {
+        "method": "POST",
+        "path": "/bff/v1/ai/extract-plan-features"
+      },
+      "rpsp": {
+        "method": "POST",
+        "path": "/api/v1/ai/extract-plan-features"
+      },
+      "request": "multipart/form-data (field: file)",
+      "response": "passthrough",
+      "roles": [
+        "ASSOCIATE"
+      ]
+    },
+    "askPlanAssistant": {
+      "bff": {
+        "method": "POST",
+        "path": "/bff/v1/plans/{id}/ask"
+      },
+      "rpsp": {
+        "method": "POST",
+        "path": "/api/v1/plans/{id}/ask"
+      },
+      "request": "AskRequest",
+      "response": "AskResponse",
+      "roles": [
+        "TPA",
+        "FP",
+        "ASSOCIATE"
+      ]
+    }
+  }
+}

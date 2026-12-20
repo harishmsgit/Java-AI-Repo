@@ -1,0 +1,25 @@
+# rpam-plan-service on dev. Placeholders: AWS account 111122223333, example.com hosts, certificate ARN.
+environment: dev
+replicas: 1
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/rpam-plan-service
+  tag: "0.1.0"   # CI sets --set image.tag=<git sha>
+port: 8083
+secretName: rpam-plan-service-secrets
+serviceAccount:
+  roleArn: ""
+env: {}
+probes:
+  readiness: /health
+  liveness: /health
+  initialDelaySeconds: 5
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 256Mi }
+autoscaling:
+  enabled: false
+  maxReplicas: 2
+ingress:
+  enabled: false
+  host: ""
+  certificateArn: arn:aws:acm:us-east-1:111122223333:certificate/REPLACE_ME

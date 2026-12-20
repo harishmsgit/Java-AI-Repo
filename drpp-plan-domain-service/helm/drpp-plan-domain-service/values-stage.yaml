@@ -1,0 +1,28 @@
+# drpp-plan-domain-service on stage. Placeholders: AWS account 111122223333, example.com hosts, certificate ARN.
+environment: stage
+replicas: 2
+image:
+  repository: 111122223333.dkr.ecr.us-east-1.amazonaws.com/drpp-plan-domain-service
+  tag: "0.1.0"   # CI sets --set image.tag=<git sha>
+port: 8081
+secretName: drpp-plan-domain-service-secrets
+serviceAccount:
+  roleArn: ""
+env:
+  SPRING_PROFILES_ACTIVE: "stage"
+  RPSP_BASE_URL: "http://rpsp-plan-domain-service:8082"
+  WEB_ORIGIN: "https://plans-stage.example.com"
+probes:
+  readiness: /actuator/health/readiness
+  liveness: /actuator/health/liveness
+  initialDelaySeconds: 20
+resources:
+  requests: { cpu: 250m, memory: 768Mi }
+  limits: { memory: 1Gi }
+autoscaling:
+  enabled: false
+  maxReplicas: 3
+ingress:
+  enabled: true
+  host: plans-api-stage.example.com
+  certificateArn: arn:aws:acm:us-east-1:111122223333:certificate/REPLACE_ME
